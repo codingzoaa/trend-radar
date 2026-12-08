@@ -36,7 +36,8 @@ class TestV2(unittest.TestCase):
     @patch("radar_v2.xposts",return_value={"status":"disabled","items":[]})
     def test_raw_and_approved(self,*mocks):
         r=run(fetch,{},NOW,True,False)
-        self.assertEqual(r["search_usage"]["calls"],44)
+        self.assertEqual(r["search_usage"]["calls"],4)
+        self.assertEqual(r["topics"],[])
         self.assertEqual(r["videos"][ID]["subscribers"],10000)
         self.assertNotIn("views_per_subscriber",r["videos"][ID])
         self.assertEqual(set(r["discovery"]),set(REGIONS))
@@ -47,5 +48,5 @@ class TestV2(unittest.TestCase):
         self.assertEqual(r2["videos"][ID]["views_per_subscriber"],20)
         self.assertTrue(r2["videos"][ID]["breakout"])
         self.assertEqual(r2["videos"][ID]["growth"]["delta"],0)
-        self.assertEqual(r2["search_usage"]["calls"],44)
+        self.assertEqual(r2["search_usage"]["calls"],4)
 if __name__=="__main__": unittest.main()
