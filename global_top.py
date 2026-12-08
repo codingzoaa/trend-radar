@@ -42,7 +42,7 @@ def unique(rows):
     out=[];seen=set()
     for x in rows:
         if not x:continue
-        key=(x["source"],x["url"],clean(x["title"]),x.get("region")) if x["source"]=="Google Trends" else (x["source"],x["url"])
+        key=(x["source"],x["url"],clean(x["title"]),x.get("region")) if x["source"] in ("Google Trends","YouTube") else (x["source"],x["url"])
         if key not in seen:seen.add(key);out.append(x)
     return out
 def metrics(item):
@@ -93,6 +93,8 @@ def collect_candidates(v2,reach,now):
         for x in c.get("items",[]):
             if not recent(x.get("published_at"),now,72):continue
             buckets[source].append(entry(source,x.get("title"),x.get("url"),c.get("data_at"),x.get("published_at"),None,metrics(x),"공개 검색 후보"))
+    status["Google Trends"]={"state":"ok" if fresh and any(v.get("status")=="ok" for v in v2.get("trends",{}).values()) else "최신 피드 없음","observed_at":at if fresh else None}
+    status["YouTube"]={"state":"ok" if fresh and any(c.get("status")=="ok" for group in v2.get("country_charts",{}).values() for c in group) else "최신 차트 없음","observed_at":at if fresh else None}
     for k in SOURCES:
         buckets[k]=unique(buckets[k])
         status.setdefault(k,{"state":"ok" if fresh else "최신 데이터 없음","observed_at":at})
@@ -114,7 +116,8 @@ def make_top(v2,reach,now):
     for g in groups:
         g["sources"]=list(dict.fromkeys(e["source"] for e in g["evidence"]))
         g["kind"]="복수 플랫폼 언급" if len(g["sources"])>1 else ("인기 차트 / 급상승 검색" if any(e["kind"]=="급상승 검색어" or e["kind"].startswith("인기 차트") for e in g["evidence"]) else "검색 후보")
-        g["evidence"]=g["evidence"][:8]
+        first=[next(e for e in g["evidence"] if e["source"]==source) for source in g["sources"]]
+        g["evidence"]=(first+[e for e in g["evidence"] if e not in first])[:8]
     # Cross-source matches first; stable source-balanced order for the remainder.
     ordered=sorted(groups,key=lambda g:len(g["sources"])>1,reverse=True)
     # Prioritize chart/trends and cross-source mentions over unverified social search.
