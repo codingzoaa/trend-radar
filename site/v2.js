@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{let n=document.createElement(tag);if(text!=null)n.textContent=String(text);if(cls)n.className=cls;return n};
 const fmt=n=>typeof n==='number'&&Number.isFinite(n)?n.toLocaleString('ko-KR'):'—';
 const names={US:'미국',KR:'한국',JP:'일본',GB:'영국'};
-let report=null,region='US',tab='discover',date='',selected='';
+let report=null,region='US',tab='top20',date='',selected='';
 function safeLink(url,label){
   try{const u=new URL(url);if(u.protocol==='https:'&&['www.youtube.com','trends.google.com','www.reddit.com','x.com'].includes(u.hostname)){let a=el('a',label);a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';return a}}catch{}
   return el('span',label);
@@ -47,12 +47,15 @@ function history(root){
   const wrap=el('div',null,'tile');let max=Math.max(1,...points.map(p=>p.v));for(const p of points.slice().reverse()){let line=el('div',null,'line');line.append(el('small',new Date(p.at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})),el('b',fmt(p.v)));let bar=el('div',null,'bar'),i=el('i');i.style.width=(100*p.v/max)+'%';bar.append(i);wrap.append(line,bar)}root.append(wrap);
 }
 function render(){
-  if(!report)return;
   const root=$('v2-content');root.replaceChildren();
+  const top=tab==='top20';$('top20-panel').hidden=!top;root.hidden=top;$('v2-region-label').hidden=top;
+  $('v2-tabs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===tab)));
+  if(!report){if(!top)empty(root,'최신 수집 데이터 없음');return;}
   $('v2-region').value=region;$('v2-tabs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===tab)));
   const pool=report.videos||{},discovery=report.discovery||{};
   const derived=report.derived_enabled;
   $('v2-status').textContent='수집 '+(report.observed_at?new Date(report.observed_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'—')+' KST · 신규 검색 '+(report.full_search?'실행':'기존 후보 갱신')+' · 파생지표 '+(derived?'승인 설정 활성':'승인 설정 필요')+' · 검색 예산 예약 '+fmt(report.search_usage?.calls)+'/90 (실제 서비스 사용량 아님)';
+  if(top)return;
   if(tab==='calendar'){calendar(root);return}if(tab==='history'){history(root);return}
   if(tab==='trends'){
     let f=report.trends?.[region];statusBox(root,'출처: Google Trends Trending Now RSS · '+(f?.status||'미수집'));let grid=el('div',null,'v2-grid');for(const v of f?.items||[]){let days=Object.values(report.trend_calendar||{}).filter(d=>(d[region]||[]).some(t=>t.trim().toLocaleLowerCase()===v.title.trim().toLocaleLowerCase())).length;grid.append(tile(v.title,['검색량 표시 '+(v.traffic||'미제공'),'관측 날짜 수 '+days+'일',v.published||'게시 시간 미제공'],v.url))}if(!grid.children.length)empty(grid,'트렌드 자료 없음');root.append(grid);return
@@ -79,5 +82,5 @@ function render(){
   let grid=el('div',null,'v2-grid');for(const v of items)grid.append(videoTile(v));if(!items.length)empty(grid,'현재 조건을 충족하는 영상 없음 또는 아직 미수집');root.append(grid);
 }
 $('v2-region').onchange=e=>{region=e.target.value;render()};$('v2-tabs').onclick=e=>{let b=e.target.closest('button[data-tab]');if(b){tab=b.dataset.tab;render()}};
-fetch('./data/latest.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(r=>{if(r.schema_version!==2||!r.complete){$('v2-status').textContent='V2 첫 수집 결과 대기 중';return}if(!r.observed_at||Date.now()-Date.parse(r.observed_at)>28*86400000){$('v2-status').textContent='오래된 데이터: 새 수집 필요';return}report=r;render()}).catch(()=>{$('v2-status').textContent='수집 데이터 불러오기 실패'});
+fetch('./data/latest.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(r=>{if(r.schema_version!==2||!r.complete){$('v2-status').textContent='V2 첫 수집 결과 대기 중';return}if(!r.observed_at||Date.now()-Date.parse(r.observed_at)>28*86400000){$('v2-status').textContent='오래된 데이터: 새 수집 필요';return}report=r;$('stamp').textContent='수집 '+new Date(r.observed_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST';render()}).catch(()=>{$('v2-status').textContent='수집 데이터 불러오기 실패'});
 })();
