@@ -192,26 +192,15 @@ def run(fetch,prev,now,full=False,approved=False):
     used=prev.get("search_usage",{}).get("calls",0) if prev.get("search_usage",{}).get("day")==day else 0
     used=int(used)
     # A full scan reserves its budget before requests; failures do not lead to immediate retries.
-    full=bool(full and used+44<=90)
+    full=bool(full and used+4<=90)
     country,pool=charts(fetch)
     discover=prev.get("discovery",{})
     sources=prev.get("discovery_sources",{})
-    topics=prev.get("topics",[])
-    fixed_at=prev.get("fixed_at") or prev.get("observed_at")
-    if not fixed_at or now-dt(fixed_at)>timedelta(days=LIMIT):
-        topics=[];fixed_at=None
-    if not approved or not prev.get("derived_enabled"):
-        clean=[]
-        for old_row in topics:
-            row=dict(old_row)
-            if row.get("english_best"):
-                row["english_best"]={k:v for k,v in row["english_best"].items() if k!="average_views_per_hour"}
-            row["score"]=None;row["status"]="검색 표본 — 직접 비교";clean.append(row)
-        topics=clean
+    topics=[];fixed_at=None  # Retired fixed-topic comparison.
     search_status="정규 검색 대기"
     full_success=False
     if full:
-        used+=44
+        used+=4
         new_discover={}
         try:
             for region in REGIONS:
@@ -219,9 +208,8 @@ def run(fetch,prev,now,full=False,approved=False):
                 detail=videos(fetch,ids)
                 new_discover[region]=[k for k,x in detail.items() if short_recent(x,now)]
                 pool.update({k:detail[k] for k in new_discover[region]})
-            new_topics=fixed(fetch,json.loads((ROOT/"topics.json").read_text(encoding="utf-8")),now,approved)
             discover=new_discover;sources={r:"최근 72시간 조회수순 검색 표본" for r in REGIONS}
-            topics=new_topics;fixed_at=stamp(now);full_success=True;search_status="전체 검색 성공"
+            full_success=True;search_status="신규 영상 검색 성공"
         except CollectionError as exc:
             # Restrict degradation to known search quota/rate failures. All other errors fail the build.
             err=str(exc)
