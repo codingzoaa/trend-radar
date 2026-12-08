@@ -191,28 +191,53 @@ def run(fetch,prev,now,full=False,approved=False):
     day=now.astimezone(PACIFIC).date().isoformat()
     used=prev.get("search_usage",{}).get("calls",0) if prev.get("search_usage",{}).get("day")==day else 0
     used=int(used)
-    # 20 bilingual queries + 4 discovery queries only when budget permits.
-    full=(full or not prev.get("schema_version")==2) and used+44<=90
+    # A full scan reserves its budget before requests; failures do not lead to immediate retries.
+    full=bool(full and used+44<=90)
     country,pool=charts(fetch)
-    discover={}
+    discover=prev.get("discovery",{})
+    sources=prev.get("discovery_sources",{})
+    topics=prev.get("topics",[])
+    fixed_at=prev.get("fixed_at") or prev.get("observed_at")
+    if not fixed_at or now-dt(fixed_at)>timedelta(days=LIMIT):
+        topics=[];fixed_at=None
+    if not approved or not prev.get("derived_enabled"):
+        clean=[]
+        for old_row in topics:
+            row=dict(old_row)
+            if row.get("english_best"):
+                row["english_best"]={k:v for k,v in row["english_best"].items() if k!="average_views_per_hour"}
+            row["score"]=None;row["status"]="검색 표본 — 직접 비교";clean.append(row)
+        topics=clean
+    search_status="정규 검색 대기"
+    full_success=False
     if full:
-        for region in REGIONS:
-            ids=search_ids(fetch,region,now)
-            detail=videos(fetch,ids)
-            discover[region]=[k for k,x in detail.items() if short_recent(x,now)]
-            pool.update({k:detail[k] for k in discover[region]})
-        topics=fixed(fetch,json.loads((ROOT/"topics.json").read_text(encoding="utf-8")),now,approved)
-        fixed_at=stamp(now); used+=44
-    else:
-        topics=prev.get("topics",[]) if prev.get("schema_version")==2 and prev.get("derived_enabled")==approved else []
-        fixed_at=prev.get("fixed_at")
-        if not fixed_at or now-dt(fixed_at)>timedelta(days=LIMIT): topics=[];fixed_at=None
-        discover=prev.get("discovery",{})
+        used+=44
+        new_discover={}
+        try:
+            for region in REGIONS:
+                ids=search_ids(fetch,region,now)
+                detail=videos(fetch,ids)
+                new_discover[region]=[k for k,x in detail.items() if short_recent(x,now)]
+                pool.update({k:detail[k] for k in new_discover[region]})
+            new_topics=fixed(fetch,json.loads((ROOT/"topics.json").read_text(encoding="utf-8")),now,approved)
+            discover=new_discover;sources={r:"최근 72시간 조회수순 검색 표본" for r in REGIONS}
+            topics=new_topics;fixed_at=stamp(now);full_success=True;search_status="전체 검색 성공"
+        except CollectionError as exc:
+            # Restrict degradation to known search quota/rate failures. All other errors fail the build.
+            err=str(exc)
+            if "endpoint=search" not in err or not ("HTTP 429" in err or "quotaExceeded" in err or "rateLimitExceeded" in err):
+                raise
+            search_status="검색 호출 제한 — 이전 정상 표본 유지"
+            print(search_status,flush=True)
+    for region in REGIONS:
+        if region not in discover or sources.get(region)=="국가별 차트의 최근 짧은 영상 표본":
+            discover[region]=list(dict.fromkeys(e["id"] for chart in country.get(region,[]) for e in chart["entries"] if short_recent(pool.get(e["id"]),now)))
+            sources[region]="국가별 차트의 최근 짧은 영상 표본"
     # Hourly refresh of prior discovery IDs, plus charts. Missing/deleted IDs are not carried forward.
     prior=list(dict.fromkeys(v for ids in discover.values() for v in ids))
     pool.update(videos(fetch,[v for v in prior if v not in pool][:100]))
     discover={r:[v for v in ids if short_recent(pool.get(v),now)] for r,ids in discover.items()}
-    if not pool and not any(c["status"]=="ok" for group in country.values() for c in group) and not full:
+    if not pool and not any(c["status"]=="ok" for group in country.values() for c in group) and not full_success:
         raise CollectionError("All YouTube charts unavailable; preserve published data")
     channel_counts=channels(fetch,pool)
     old=trim(prev.get("view_history",[]),now)
@@ -224,7 +249,7 @@ def run(fetch,prev,now,full=False,approved=False):
             x["growth"]=growth(old,v,now,x["views"])
             x["breakout"]=bool(sub is not None and 0<sub<=50000 and x["views"] is not None and x["views"]>=100000 and x["views_per_subscriber"]>=5)
     feeds={r:optional(lambda r=r:{"status":"ok","items":trends(r)}) for r in REGIONS}
-    if full:
+    if full_success:
         external={"reddit":optional(reddit),"x":optional(lambda:xposts(feeds["US"]["items"]))}
         for value in external.values(): value["observed_at"]=stamp(now)
     else:
@@ -236,7 +261,7 @@ def run(fetch,prev,now,full=False,approved=False):
             else:
                 external[key]={"status":"정규 검색 대기" if enabled else ("인증 필요" if key=="reddit" else "비용 보호: 비활성화 또는 인증 필요"),"items":[]}
     hist=topic_days(prev.get("trend_calendar",{}),now,feeds)
-    return {"schema_version":2,"complete":True,"observed_at":stamp(now),"fixed_at":fixed_at,"topics":topics,"note":"검색 표본이며 시청자 국적·전체 시장·정확한 Shorts 여부는 알 수 없습니다.","derived_enabled":approved,"country_charts":country,"discovery":discover,"videos":pool,"view_history":snapshot(old,pool,now),"trends":feeds,"external":external,"trend_calendar":hist,"search_usage":{"day":day,"calls":used},"full_search":full}
+    return {"schema_version":2,"complete":True,"observed_at":stamp(now),"fixed_at":fixed_at,"topics":topics,"note":"검색 표본이며 시청자 국적·전체 시장·정확한 Shorts 여부는 알 수 없습니다.","derived_enabled":approved,"country_charts":country,"discovery":discover,"videos":pool,"view_history":snapshot(old,pool,now),"trends":feeds,"external":external,"trend_calendar":hist,"search_usage":{"day":day,"calls":used},"full_search":full_success,"search_status":search_status,"discovery_sources":sources}
 
 def main():
     key=os.environ.get("YOUTUBE_API_KEY","").strip()
