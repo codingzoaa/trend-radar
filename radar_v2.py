@@ -25,7 +25,7 @@ def read_json(url,headers=None,data=None):
     return json.loads(request(url,headers,data))
 def previous():
     try:
-        p=read_json(PREVIOUS)
+        p=read_json(PREVIOUS+"?ts="+str(int(datetime.now(timezone.utc).timestamp())),{"Cache-Control":"no-cache"})
         if isinstance(p,dict) and p.get("complete"): return p
         return {}
     except urllib.error.HTTPError as e:
@@ -212,6 +212,8 @@ def run(fetch,prev,now,full=False,approved=False):
     prior=list(dict.fromkeys(v for ids in discover.values() for v in ids))
     pool.update(videos(fetch,[v for v in prior if v not in pool][:100]))
     discover={r:[v for v in ids if short_recent(pool.get(v),now)] for r,ids in discover.items()}
+    if not pool and not any(c["status"]=="ok" for group in country.values() for c in group) and not full:
+        raise CollectionError("All YouTube charts unavailable; preserve published data")
     channel_counts=channels(fetch,pool)
     old=trim(prev.get("view_history",[]),now)
     for v,x in pool.items():
@@ -222,7 +224,17 @@ def run(fetch,prev,now,full=False,approved=False):
             x["growth"]=growth(old,v,now,x["views"])
             x["breakout"]=bool(sub is not None and 0<sub<=50000 and x["views"] is not None and x["views"]>=100000 and x["views_per_subscriber"]>=5)
     feeds={r:optional(lambda r=r:{"status":"ok","items":trends(r)}) for r in REGIONS}
-    external={"reddit":optional(reddit),"x":optional(lambda:xposts(feeds["US"]["items"]))}
+    if full:
+        external={"reddit":optional(reddit),"x":optional(lambda:xposts(feeds["US"]["items"]))}
+        for value in external.values(): value["observed_at"]=stamp(now)
+    else:
+        external={}
+        for key,enabled in (("reddit",bool(os.environ.get("REDDIT_CLIENT_ID") and os.environ.get("REDDIT_CLIENT_SECRET"))),("x",os.environ.get("ENABLE_X_API")=="1" and bool(os.environ.get("X_BEARER_TOKEN")))):
+            old_external=prev.get("external",{}).get(key,{})
+            if enabled and old_external.get("observed_at") and now-dt(old_external["observed_at"])<timedelta(hours=24):
+                external[key]=old_external
+            else:
+                external[key]={"status":"정규 검색 대기" if enabled else ("인증 필요" if key=="reddit" else "비용 보호: 비활성화 또는 인증 필요"),"items":[]}
     hist=topic_days(prev.get("trend_calendar",{}),now,feeds)
     return {"schema_version":2,"complete":True,"observed_at":stamp(now),"fixed_at":fixed_at,"topics":topics,"note":"검색 표본이며 시청자 국적·전체 시장·정확한 Shorts 여부는 알 수 없습니다.","derived_enabled":approved,"country_charts":country,"discovery":discover,"videos":pool,"view_history":snapshot(old,pool,now),"trends":feeds,"external":external,"trend_calendar":hist,"search_usage":{"day":day,"calls":used},"full_search":full}
 
