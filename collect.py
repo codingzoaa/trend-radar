@@ -16,7 +16,18 @@ def get(key, resource, params):
         if not isinstance(result.get("items"),list): raise CollectionError("Missing API items")
         return result
     except HTTPError as exc:
-        raise CollectionError("YouTube API HTTP "+str(exc.code)) from None
+        # Log only machine-readable reasons, never raw body, URL or API key.
+        reasons=[]
+        try:
+            err=json.loads(exc.read(65536)).get("error",{})
+            for item in (err.get("errors") or [])+(err.get("details") or []):
+                if isinstance(item,dict):
+                    reason=item.get("reason","")
+                    if isinstance(reason,str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,79}",reason) and reason != key:
+                        reasons.append(reason)
+        except (ValueError,TypeError,AttributeError,OSError):
+            pass
+        raise CollectionError("YouTube API HTTP "+str(exc.code)+" endpoint="+resource+" reason="+(",".join(sorted(set(reasons))) or "unknown")) from None
     except (URLError,TimeoutError,ValueError):
         raise CollectionError("Network or response error") from None
 
