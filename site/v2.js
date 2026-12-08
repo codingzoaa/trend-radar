@@ -52,13 +52,13 @@ function render(){
   $('v2-region').value=region;$('v2-tabs').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===tab)));
   const pool=report.videos||{},discovery=report.discovery||{};
   const derived=report.derived_enabled;
-  $('v2-status').textContent='수집 '+(report.observed_at?new Date(report.observed_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'—')+' KST · 신규 검색 '+(report.full_search?'실행':'기존 후보 갱신')+' · 파생지표 '+(derived?'승인 설정 활성':'승인 설정 필요')+' · 검색 호출 기록 '+fmt(report.search_usage?.calls)+'/90 (서비스 전체 사용량 아님)';
+  $('v2-status').textContent='수집 '+(report.observed_at?new Date(report.observed_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}):'—')+' KST · 신규 검색 '+(report.full_search?'실행':'기존 후보 갱신')+' · 파생지표 '+(derived?'승인 설정 활성':'승인 설정 필요')+' · 검색 예산 예약 '+fmt(report.search_usage?.calls)+'/90 (실제 서비스 사용량 아님)';
   if(tab==='calendar'){calendar(root);return}if(tab==='history'){history(root);return}
   if(tab==='trends'){
     let f=report.trends?.[region];statusBox(root,'출처: Google Trends Trending Now RSS · '+(f?.status||'미수집'));let grid=el('div',null,'v2-grid');for(const v of f?.items||[]){let days=Object.values(report.trend_calendar||{}).filter(d=>(d[region]||[]).some(t=>t.trim().toLocaleLowerCase()===v.title.trim().toLocaleLowerCase())).length;grid.append(tile(v.title,['검색량 표시 '+(v.traffic||'미제공'),'관측 날짜 수 '+days+'일',v.published||'게시 시간 미제공'],v.url))}if(!grid.children.length)empty(grid,'트렌드 자료 없음');root.append(grid);return
   }
   if(tab==='social'){
-    for(const key of ['reddit','x']){let res=report.external?.[key];root.append(el('h3',key==='reddit'?'Reddit · r/popular hot':'X · 검색 표본'));statusBox(root,res?.status||'미연동');let grid=el('div',null,'v2-grid');for(const item of res?.items||[]){grid.append(tile(item.title,[item.community?'r/'+item.community:'','점수/좋아요 '+fmt(item.score??item.likes)+' · 댓글 '+fmt(item.comments)+(item.reposts!=null?' · 재게시 '+fmt(item.reposts):'')],item.url))}if(!grid.children.length)empty(grid,'수집된 게시글 없음');root.append(grid)}return
+    for(const key of ['reddit','x']){let res=report.external?.[key];root.append(el('h3',key==='reddit'?'Reddit · r/popular hot':'X · 검색 표본'));statusBox(root,(res?.status||'미연동')+(res?.observed_at?' · '+new Date(res.observed_at).toLocaleString('ko-KR',{timeZone:'Asia/Seoul'})+' KST':''));let grid=el('div',null,'v2-grid');for(const item of res?.items||[]){grid.append(tile(item.title,[item.community?'r/'+item.community:'','점수/좋아요 '+fmt(item.score??item.likes)+' · 댓글 '+fmt(item.comments)+(item.reposts!=null?' · 재게시 '+fmt(item.reposts):'')],item.url))}if(!grid.children.length)empty(grid,'수집된 게시글 없음');root.append(grid)}return
   }
   if(tab==='countries'){
     for(const chart of report.country_charts?.[region]||[]){root.append(el('h3',names[region]+' · '+chart.category));statusBox(root,'YouTube mostPopular 제공 순서 · '+chart.status);let grid=el('div',null,'v2-grid');for(const e of chart.entries||[])if(pool[e.id])grid.append(videoTile(pool[e.id],e.rank));if(!grid.children.length)empty(grid,'이 국가·카테고리 차트 미제공 또는 수집 실패');root.append(grid)}return
@@ -73,7 +73,7 @@ function render(){
     items=Object.values(pool).filter(v=>v.growth&&ids.includes(v.id)).sort((a,b)=>b.growth.per_hour-a.growth.per_hour);
     statusBox(root,'실제 두 관측 시각 사이의 증가량 ÷ 경과시간. 약 1시간 주기이며 실시간 스트리밍은 아닙니다.');
   }else{
-    statusBox(root,names[region]+'에서 볼 수 있는 최근 72시간·최대 180초 영상 검색 표본. 검색어 없이 조회수순 검색하며 Shorts 확정 목록이나 시청자 국적을 뜻하지 않습니다.');
+    statusBox(root,names[region]+' · '+(report.discovery_sources?.[region]||'최근 영상 표본')+' · 최근 72시간·최대 180초. Shorts 확정 목록이나 시청자 국적을 뜻하지 않습니다.');
     items.sort((a,b)=>(b.views??-1)-(a.views??-1));
   }
   let grid=el('div',null,'v2-grid');for(const v of items)grid.append(videoTile(v));if(!items.length)empty(grid,'현재 조건을 충족하는 영상 없음 또는 아직 미수집');root.append(grid);
