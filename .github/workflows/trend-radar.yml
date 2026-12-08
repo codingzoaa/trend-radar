@@ -1,14 +1,23 @@
 name: Trend Radar
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'radar_v2.py'
+      - 'collect.py'
+      - 'test*.py'
+      - 'topics.json'
+      - 'site/**'
+      - '.github/workflows/trend-radar.yml'
   schedule:
-    - cron: '0 0,9 * * *'
+    - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
-      collect:
-        description: 'Collect live data (false = initial empty dashboard only)'
-        required: true
+      full_search:
+        description: 'Request a full scan (daily recorded budget cap applies)'
+        required: false
         type: boolean
-        default: true
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -25,11 +34,21 @@ jobs:
           python-version: '3.11'
       - name: Validate collector
         run: python -m unittest -v
+      - name: Validate dashboard JavaScript
+        run: |
+          node --check site/v2.js
+          python -c "import re,pathlib; p=pathlib.Path('site/index.html').read_text(); pathlib.Path('/tmp/inline.js').write_text(re.search(r'<script>(.*?)</script>',p,re.S)[1])"
+          node --check /tmp/inline.js
       - name: Collect complete report
-        if: ${{ github.event_name == 'schedule' || inputs.collect }}
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
-        run: python collect.py
+          YOUTUBE_DERIVED_APPROVED: ${{ vars.YOUTUBE_DERIVED_APPROVED }}
+          REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
+          REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
+          X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
+          ENABLE_X_API: ${{ vars.ENABLE_X_API }}
+          FULL_SEARCH: ${{ inputs.full_search && '1' || '0' }}
+        run: python radar_v2.py
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
