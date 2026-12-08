@@ -1,10 +1,17 @@
-# Trend Radar
-공개 정적 웹사이트 및 클라우드 YouTube 검색 수집기. 마켓노트와 분리.
-- Settings > Secrets and variables > Actions > New repository secret: YOUTUBE_API_KEY (실제 키는 공개 금지)
+# Trend Radar V2
+개인용 공개 정적 대시보드. 마켓노트와 분리. 데이터와 결과는 공개 Pages에 게시됩니다.
+## 기본 설정
+- GitHub Actions secret: YOUTUBE_API_KEY (기존 사용).
 - Settings > Pages > Source: GitHub Actions.
-- Actions > Trend Radar > Run workflow. collect=false는 초기 빈 화면만 배포(최초 1회에만 사용); true는 수집 후 성공 시 배포.
-- 매일 09:00 / 18:00 KST 예정(실행 지연 가능). 실행당 최대 40회 search.list, 2회 80회. 프로젝트 실제 할당량 확인.
-- 실패하면 배포하지 않아 직전 사이트 보존. 원본 API 응답 및 인증 정보는 저장소에 커밋하지 않음. 게시 데이터는 공개 영상 메타데이터 표본.
-- python -m unittest -v 실행. 로컬은 python -m http.server 8000 --directory site.
-- 이 버전은 고정 20개 소재의 영어/한국어 제목 검색만 비교. 실제 조회수 증가, 전체 시장 수요, 시청자 국적, 정확한 Shorts 여부 미확인. Reddit/X/Agent-Reach 로그인 세션 미연동. 북마크는 기기별 저장.
-- YouTube API 정책 및 보존/갱신 요건을 준수. 자동 갱신 중단 시 오래된 데이터는 재검토 및 삭제.
+- 자동 갱신: 매시간 UTC 17분 (KST 17분), 실제 지연 가능. 09시/18시 KST 전체 검색, 초기 V2 1회 전체 검색. Actions > Trend Radar > Run workflow 수동 실행 가능. full_search 선택 시 전체 검색 요청(예산 제한 적용).
+- 전체 검색 44회(고정 20개 한영 검색 40회, 4개 지역 무검색어 발굴 4회), 하루 기록 90회 상한. 실패한 요청 또는 다른 API 클라이언트 호출은 기록되지 않을 수 있으므로 공급자 프로젝트 할당량을 확인.
+- 국가별 mostPopular는 미국/한국/일본/영국과 음악/게임/엔터테인먼트 카테고리별 원본 차트이며 미지원 차트는 오류로 표기.
+- 180초 이하 최근 영상 후보는 Shorts 확정이 아니며, 지역은 해당 국가에서 볼 수 있는 검색 결과이지 실제 시청자 국적이 아님.
+- 이전 공개 보고서를 불러와 원본 영상별 조회수 관측 이력과 Google Trends 관측 날짜를 최대 28일 유지. 수집 성공 시 갱신하고 실패 시 직전 배포 보존. 이력은 전용 DB가 아닌 Pages 최신 보고서에 있으므로 장기 아카이브 보장 없음. 날짜별 트렌드는 Google Trends 표본이며 연속 유행 기간이 아님. 오래된 데이터가 남지 않도록 정상 갱신/삭제 여부 확인.
+## 선택 설정 (기본 OFF)
+- YouTube 추가 분석 약관에 실제로 동의하고 사용 사례 허용 확인 후 Actions repository variable YOUTUBE_DERIVED_APPROVED=1. [추가 정책](https://developers.google.com/youtube/terms/derived-metrics-policy). 자체 계산 지표는 공식 수치와 구별. 미승인 상태는 원본 조회수/구독자 수와 이력만 표시.
+- 승인된 Reddit Data API 앱의 REDDIT_CLIENT_ID / REDDIT_CLIENT_SECRET을 Secrets로 등록. Reddit API의 이용 자격 및 공개 재배포 허용 여부 확인. r/popular hot 표본.
+- X API 비용 및 공개 표시 권한 확인 후 X_BEARER_TOKEN secret과 ENABLE_X_API=1 variable 설정. 기본 비활성화, 전체 검색 시만 1회 제한. Google Trends 미국 상위 검색어 1개에 대한 최근 게시글 표본이며 전체 X 인기 순위 아님.
+- Google Trends RSS는 지역별 공개 피드. HTTP 오류 및 결측은 별도 상태.
+## 검증
+python -m unittest -v, node --check site/v2.js. 로컬은 python -m http.server 8000 --directory site.
