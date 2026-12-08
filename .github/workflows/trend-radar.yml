@@ -4,13 +4,15 @@ on:
     branches: [main]
     paths:
       - 'radar_v2.py'
+      - 'reach_collect.py'
       - 'collect.py'
       - 'test*.py'
       - 'topics.json'
       - 'site/**'
       - '.github/workflows/trend-radar.yml'
   schedule:
-    - cron: '17 * * * *'
+    - cron: '17 0,9 * * *'
+    - cron: '17 1-8,10-23 * * *'
   workflow_dispatch:
     inputs:
       full_search:
@@ -24,7 +26,44 @@ concurrency:
   group: trend-radar-pages
   cancel-in-progress: false
 jobs:
+  reach:
+    if: ${{ github.event_name != 'schedule' || github.event.schedule == '17 0,9 * * *' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Agent Reach from pinned official release
+        id: install
+        continue-on-error: true
+        timeout-minutes: 7
+        run: |
+          python -m pip install uv
+          export PATH="$HOME/.local/bin:$PATH"
+          uv tool install https://github.com/Panniantong/Agent-Reach/releases/download/v1.6.1/agent-reach.zip
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          agent-reach version
+          agent-reach setup
+      - name: Collect public candidates (no platform secrets)
+        env:
+          INSTALL_OUTCOME: ${{ steps.install.outcome }}
+        run: |
+          if [ "$INSTALL_OUTCOME" = success ]; then python reach_collect.py; else python reach_collect.py --install-failed; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reach-public-report
+          path: site/data/reach.json
+          retention-days: 1
+          if-no-files-found: error
   build:
+    needs: reach
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -37,6 +76,7 @@ jobs:
       - name: Validate dashboard JavaScript
         run: |
           node --check site/v2.js
+          node --check site/reach.js
           python -c "import re,pathlib; p=pathlib.Path('site/index.html').read_text(); pathlib.Path('/tmp/inline.js').write_text(re.search(r'<script>(.*?)</script>',p,re.S)[1])"
           node --check /tmp/inline.js
       - name: Collect complete report
@@ -49,6 +89,14 @@ jobs:
           ENABLE_X_API: ${{ vars.ENABLE_X_API }}
           FULL_SEARCH: ${{ inputs.full_search && '1' || '0' }}
         run: python radar_v2.py
+      - name: Restore last public Reach report
+        run: python reach_collect.py --reuse
+      - name: Download new public Reach report
+        if: ${{ needs.reach.result == 'success' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: reach-public-report
+          path: site/data
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
