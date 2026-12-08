@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'radar_v2.py'
+      - 'global_top.py'
       - 'reach_collect.py'
       - 'collect.py'
       - 'test*.py'
@@ -77,6 +78,7 @@ jobs:
         run: |
           node --check site/v2.js
           node --check site/reach.js
+          node --check site/top20.js
           python -c "import re,pathlib; p=pathlib.Path('site/index.html').read_text(); pathlib.Path('/tmp/inline.js').write_text(re.search(r'<script>(.*?)</script>',p,re.S)[1])"
           node --check /tmp/inline.js
       - name: Collect complete report
@@ -97,6 +99,8 @@ jobs:
         with:
           name: reach-public-report
           path: site/data
+      - name: Build consolidated TOP20
+        run: python global_top.py
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
