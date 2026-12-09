@@ -93,16 +93,28 @@ def trends(region):
         out.append({"title":title,"traffic":traffic,"published":item.findtext("pubDate"),"url":"https://trends.google.com/trending?geo="+region})
     return out
 
+def reddit_ready():
+    if os.environ.get("REDDIT_API_APPROVED")!="1":
+        return "공식 API 승인 확인 필요"
+    if not all(os.environ.get(k,"").strip() for k in ("REDDIT_CLIENT_ID","REDDIT_CLIENT_SECRET","REDDIT_USERNAME")):
+        return "공식 API 인증 정보 설정 필요"
+    if not re.fullmatch(r"[A-Za-z0-9_-]{3,20}",os.environ["REDDIT_USERNAME"].strip()):
+        return "Reddit 사용자명 설정 오류"
+    return None
+
 def reddit():
+    missing=reddit_ready()
+    if missing:return {"status":missing,"items":[]}
+    ua="linux:com.codingzoaa.trendradar:3.1 (by /u/"+os.environ["REDDIT_USERNAME"].strip()+")"
     cid=os.environ.get("REDDIT_CLIENT_ID",""); secret=os.environ.get("REDDIT_CLIENT_SECRET","")
     if not cid or not secret: return {"status":"인증 필요 (승인된 Reddit API 앱)","items":[]}
-    token=read_json("https://www.reddit.com/api/v1/access_token",{"Authorization":"Basic "+base64.b64encode((cid+":"+secret).encode()).decode(),"Content-Type":"application/x-www-form-urlencoded"},b"grant_type=client_credentials").get("access_token")
-    if not token: raise ValueError("OAuth token missing")
-    data=read_json("https://oauth.reddit.com/r/popular/hot?limit=20&raw_json=1",{"Authorization":"Bearer "+token})
+    token=read_json("https://www.reddit.com/api/v1/access_token",{"Authorization":"Basic "+base64.b64encode((cid+":"+secret).encode()).decode(),"Content-Type":"application/x-www-form-urlencoded","User-Agent":ua},b"grant_type=client_credentials").get("access_token")
+    if not token:return {"status":"OAuth 토큰 발급 실패","items":[]}
+    data=read_json("https://oauth.reddit.com/r/popular/hot?limit=20&raw_json=1",{"Authorization":"Bearer "+token,"User-Agent":ua})
     rows=[]
     for child in data.get("data",{}).get("children",[]):
         d=child.get("data",{}); path=d.get("permalink","")
-        if not path.startswith("/r/") or d.get("over_18"): continue
+        if not re.match(r"^/r/[A-Za-z0-9_]+/comments/[a-z0-9]+(?:/|$)",path,re.I) or d.get("over_18") or d.get("removed_by_category") or d.get("selftext") in ("[removed]","[deleted]") or not d.get("title"): continue
         created=d.get("created_utc")
         published=stamp(datetime.fromtimestamp(created,timezone.utc)) if isinstance(created,(int,float)) else None
         rows.append({"title":d.get("title",""),"url":"https://www.reddit.com"+path,"score":d.get("score"),"comments":d.get("num_comments"),"community":d.get("subreddit"),"published_at":published})
@@ -222,14 +234,15 @@ def run(fetch,prev,now,full=False,approved=False):
             x["growth"]=growth(old,v,now,x["views"])
             x["breakout"]=bool(sub is not None and 0<sub<=50000 and x["views"] is not None and x["views"]>=100000 and x["views_per_subscriber"]>=5)
     feeds={r:optional(lambda r=r:{"status":"ok","items":trends(r)}) for r in REGIONS}
-    enabled=bool(os.environ.get("REDDIT_CLIENT_ID") and os.environ.get("REDDIT_CLIENT_SECRET"))
+    missing=reddit_ready()
+    enabled=missing is None
     old_external=prev.get("external",{}).get("reddit",{})
-    if enabled and (full or not old_external.get("observed_at") or now-dt(old_external["observed_at"])>=timedelta(hours=12)):
+    if enabled and (not old_external.get("observed_at") or now-dt(old_external["observed_at"])>=timedelta(hours=12) or (os.environ.get("REDDIT_REFRESH")=="1" and old_external.get("status")!="HTTP 429")):
         res=optional(reddit);res["observed_at"]=stamp(now);external={"reddit":res}
     elif enabled:
         external={"reddit":old_external}
     else:
-        external={"reddit":{"status":"공개 검색 사용 (공식 API 미설정)","items":[]}}
+        external={"reddit":{"status":missing,"items":[]}}
     hist=topic_days(prev.get("trend_calendar",{}),now,feeds)
     return {"schema_version":2,"complete":True,"observed_at":stamp(now),"fixed_at":fixed_at,"topics":topics,"note":"검색 표본이며 시청자 국적·전체 시장·정확한 Shorts 여부는 알 수 없습니다.","derived_enabled":approved,"country_charts":country,"discovery":discover,"videos":pool,"view_history":snapshot(old,pool,now),"trends":feeds,"external":external,"trend_calendar":hist,"search_usage":{"day":day,"calls":used},"full_search":full_success,"search_status":search_status,"discovery_sources":sources}
 
