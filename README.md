@@ -11,7 +11,7 @@
 ## 선택 설정 (기본 OFF)
 - YouTube 추가 분석 약관에 실제로 동의하고 사용 사례 허용 확인 후 Actions repository variable YOUTUBE_DERIVED_APPROVED=1. [추가 정책](https://developers.google.com/youtube/terms/derived-metrics-policy). 자체 계산 지표는 공식 수치와 구별. 미승인 상태는 원본 조회수/구독자 수와 이력만 표시.
 - 승인된 Reddit Data API 앱의 REDDIT_CLIENT_ID / REDDIT_CLIENT_SECRET을 Secrets로 등록. Reddit API의 이용 자격 및 공개 재배포 허용 여부 확인. r/popular hot 표본.
-- X API 비용 및 공개 표시 권한 확인 후 X_BEARER_TOKEN secret과 ENABLE_X_API=1 variable 설정. 기본 비활성화, 전체 검색 시만 1회 제한. Google Trends 미국 상위 검색어 1개에 대한 최근 게시글 표본이며 전체 X 인기 순위 아님.
 - Google Trends RSS는 지역별 공개 피드. HTTP 오류 및 결측은 별도 상태.
+- Reddit 공개 검색(Agent-Reach)은 매일 09:17·18:17 KST 및 수동/배포 실행에 수집. X 수집과 표시 제거. 종합 TOP20에는 Reddit 최대 4개 우선 배치(복수 출처 언급 우선); 게시 시각·인기 지표가 불명확한 경우 검색 후보로 표시. 공식 Reddit API는 승인된 키가 설정된 경우만 사용.
 ## 검증
 python -m unittest -v, node --check site/v2.js. 로컬은 python -m http.server 8000 --directory site.
