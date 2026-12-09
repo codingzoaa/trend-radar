@@ -8,7 +8,7 @@ from urllib.error import HTTPError
 ROOT=Path(__file__).resolve().parent
 PREVIOUS="https://codingzoaa.github.io/trend-radar/data/reach.json"
 OUT=ROOT/"site/data/reach.json"
-CHANNELS=("reddit","twitter")
+CHANNELS=("reddit",)
 DOMAINS={"youtube":("youtube.com","youtu.be"),"bilibili":("bilibili.com","b23.tv"),"v2ex":("v2ex.com",),"github":("github.com",),"reddit":("reddit.com","redd.it"),"twitter":("x.com","twitter.com"),"xiaohongshu":("xiaohongshu.com",)}
 SAFE_ERRORS={"NEED_SETUP","NEED_LOGIN","UPSTREAM_BROKEN","TIMEOUT","RATE_LIMITED","PLATFORM_BLOCKED","NOT_FOUND","BAD_INPUT","BUSY"}
 def now(): return datetime.now(timezone.utc)
@@ -72,59 +72,12 @@ def run_cli(args,channel,runner=subprocess.run):
     except (OSError,ValueError,AttributeError,TypeError):return {"status":"CLI_UNAVAILABLE","items":[]}
 def plan(at):
     start=(at-timedelta(days=3)).date().isoformat()
-    # Both platforms get the same broad topic request; date constraint is a search hint, not proof.
+    # Date constraint is a search hint, not proof.
     q="most discussed viral stories surprising facts science technology culture entertainment past 3 days since "+start
     return {
-        "reddit":(["reddit","search",q,"--limit","20","--backend","public-web"],"최근 화제 검색 색인 · 인기 순위 아님"),
-        "twitter":(["twitter","search",q,"--limit","20","--backend","public-web"],"최근 화제 검색 색인 · 인기 순위 아님")
+        "reddit":(["reddit","search",q,"--limit","20","--backend","public-web"],"최근 화제 검색 색인 · 인기 순위 아님")
     }
 
-STOP=set("the and for with from this that have has was were are you your they their them about what when where which who how why can could would should will just more most very some into over under after before today yesterday week weeks day days new news viral trending popular reddit twitter x posts post story stories video videos people internet interesting surprising facts science technology culture entertainment here says said says says like latest discussion discussion online world".split())
-def tokens(title):
-    return {w for w in re.findall(r"[a-z0-9]{3,}",title.casefold()) if w not in STOP and not w.isdigit()}
-def recent(item,at):
-    try:
-        d=date(item.get("published_at",""))
-        # Date-only sources have no time zone; don't claim they are recent to the hour.
-        if d.tzinfo is None:return False
-        return timedelta(0)<=at-d<=timedelta(hours=72)
-    except (ValueError,TypeError,AttributeError):return False
-
-def identity(ch,u):
-    p=urlsplit(u)
-    if ch=="twitter":
-        m=re.search(r"/status/(\d+)",p.path)
-        return m.group(1) if m else u
-    m=re.search(r"/comments/([a-z0-9]+)",p.path,re.I)
-    return m.group(1).lower() if m else p.path.strip("/").lower()
-
-def common_topics(channels,at):
-    r=channels.get("reddit",{});x=channels.get("twitter",{})
-    result={"status":"양쪽 플랫폼 최신 검색 필요","items":[],"method":"최근 72시간 게시 시각이 확인된 두 플랫폼의 제목에서 식별 단어 3개 이상, 제목 단어 교집합/합집합 0.30 이상. 인기도 순위가 아닌 공통 화제 후보."}
-    if any(z.get("status")!="ok" or z.get("stale") for z in (r,x)):return result
-    rr=[v for v in r.get("items",[]) if recent(v,at)]
-    xx=[v for v in x.get("items",[]) if recent(v,at)]
-    result["dated_counts"]={"reddit":len(rr),"twitter":len(xx)}
-    if not rr or not xx:
-        result["status"]="최근 게시 시각 확인 부족";return result
-    pairs=[]
-    for i,p in enumerate(rr):
-        a=tokens(p["title"])
-        for j,q in enumerate(xx):
-            b=tokens(q["title"]);both=a&b
-            similarity=len(both)/max(1,len(a|b))
-            if len(both)>=3 and similarity>=.30:
-                pairs.append((len(both),similarity,i,j,both))
-    pairs.sort(key=lambda p:(p[0],p[1]),reverse=True)
-    used_r=set();used_x=set();used_terms=set()
-    for n,sim,i,j,words in pairs:
-        p,q=rr[i],xx[j];ri=identity("reddit",p["url"]);xi=identity("twitter",q["url"]);key=tuple(sorted(words))
-        if ri in used_r or xi in used_x or key in used_terms:continue
-        used_r.add(ri);used_x.add(xi);used_terms.add(key)
-        result["items"].append({"topic":p["title"],"shared_terms":list(key),"reddit":p,"twitter":q,"similarity":round(sim,2),"status":"공통 소재 후보 — 원문 확인 필요"})
-        if len(result["items"])>=20:break
-    result["status"]="공통 소재 후보 발견" if result["items"] else "일치 기준 충족 소재 없음"
-    return result
 def gather(old,at,call=run_cli,installed=True):
     channels={};web_stop=False
     # Both use the shared public search service. Respect its recorded backoff across runs.
@@ -159,7 +112,7 @@ def gather(old,at,call=run_cli,installed=True):
             except (ValueError,TypeError,KeyError):pass
         channels[ch]=res
         print("Agent Reach",ch,res["status"],len(res["items"]),flush=True)
-    return {"schema_version":1,"observed_at":iso(at),"channels":channels,"common_topics":common_topics(channels,at),"note":"Reddit·X 공개 검색 표본만 수집. 원본 지표 미제공 시 공란. 공통 화제 후보는 실제 인기도 순위가 아님."}
+    return {"schema_version":1,"observed_at":iso(at),"channels":channels,"note":"Reddit 공개 검색 표본. 게시 시각·인기 지표 미제공 시 미확인 표시."}
 def save(result,out=OUT):
     out.parent.mkdir(parents=True,exist_ok=True);tmp=out.with_suffix(".tmp");tmp.write_text(json.dumps(result,ensure_ascii=False,separators=(",",":")),encoding="utf-8");tmp.replace(out)
 def main():
@@ -169,7 +122,7 @@ def main():
             try:
                 if now()-date(old["observed_at"])<=timedelta(hours=48):
                     old["channels"]={k:v for k,v in old.get("channels",{}).items() if k in CHANNELS}
-                    old["common_topics"]=common_topics(old["channels"],now());save(old);return
+                    old.pop("common_topics",None);save(old);return
             except (ValueError,TypeError):pass
         save({"schema_version":1,"observed_at":None,"channels":{},"note":"Agent Reach 수집 결과 없음 또는 만료"});return
     save(gather(old,now(),installed="--install-failed" not in sys.argv))
