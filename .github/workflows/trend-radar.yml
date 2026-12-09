@@ -21,11 +21,6 @@ on:
         required: false
         type: boolean
         default: false
-      reddit_refresh:
-        description: "Refresh approved Reddit API (does not override rate-limit cooldown)"
-        required: false
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
@@ -90,11 +85,6 @@ jobs:
         env:
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
           YOUTUBE_DERIVED_APPROVED: ${{ vars.YOUTUBE_DERIVED_APPROVED }}
-          REDDIT_API_APPROVED: ${{ vars.REDDIT_API_APPROVED }}
-          REDDIT_USERNAME: ${{ vars.REDDIT_USERNAME }}
-          REDDIT_REFRESH: ${{ inputs.reddit_refresh && '1' || '0' }}
-          REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
-          REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
           FULL_SEARCH: ${{ inputs.full_search && '1' || '0' }}
         run: python radar_v2.py
       - name: Restore last public Reach report

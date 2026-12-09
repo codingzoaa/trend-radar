@@ -70,15 +70,35 @@ def run_cli(args,channel,runner=subprocess.run):
         return {"status":"ok" if rows else "NO_RESULTS","items":rows,"backend":backend}
     except subprocess.TimeoutExpired:return {"status":"TIMEOUT","items":[]}
     except (OSError,ValueError,AttributeError,TypeError):return {"status":"CLI_UNAVAILABLE","items":[]}
-def plan(at):
+def trend_seeds(at):
+    # Reuse the existing published Google Trends snapshot. No additional provider API.
+    try:
+        url="https://codingzoaa.github.io/trend-radar/data/latest.json"
+        with urlopen(Request(url,headers={"Cache-Control":"no-cache","User-Agent":"TrendRadar/3"}),timeout=10) as r:
+            p=json.loads(r.read(8_000_000))
+        age=at-date(p["observed_at"])
+        if not timedelta(0)<=age<=timedelta(hours=24):return []
+        result=[]
+        for region in ("US","GB"):
+            f=p.get("trends",{}).get(region,{})
+            if f.get("status")!="ok":continue
+            for item in f.get("items",[])[:3]:
+                t=text(item.get("title"),80)
+                if t and t.casefold() not in [x.casefold() for x in result]:result.append(t)
+        return result[:4]
+    except (OSError,ValueError,KeyError,TypeError,AttributeError):return []
+
+def plan(at,seeds=()):
     start=(at-timedelta(days=3)).date().isoformat()
     # Date constraint is a search hint, not proof.
-    q="most discussed viral stories surprising facts science technology culture entertainment past 3 days since "+start
+    end=at.date().isoformat()
+    q="Reddit discussion posts published between "+start+" and "+end+" about current events and science, technology or culture. after:"+start
+    if seeds:q+=". Current search trends: "+"; ".join(seeds[:4])
     return {
         "reddit":(["reddit","search",q,"--limit","20","--backend","public-web"],"최근 화제 검색 색인 · 인기 순위 아님")
     }
 
-def gather(old,at,call=run_cli,installed=True):
+def gather(old,at,call=run_cli,installed=True,seeds=()):
     channels={};web_stop=False
     # Both use the shared public search service. Respect its recorded backoff across runs.
     for ch in CHANNELS:
@@ -86,7 +106,7 @@ def gather(old,at,call=run_cli,installed=True):
         try:
             if prior.get("status")=="RATE_LIMITED" and prior.get("retry_at") and date(prior["retry_at"])>at:web_stop=True
         except (ValueError,TypeError):pass
-    for ch,(args,label) in plan(at).items():
+    for ch,(args,label) in plan(at,seeds).items():
         prev=old.get("channels",{}).get(ch,{})
         # Platform verification must be resolved by the user. Do not switch backends.
         blocked=prev.get("status")=="PLATFORM_BLOCKED"
@@ -111,7 +131,13 @@ def gather(old,at,call=run_cli,installed=True):
                     res["data_at"]=prev["data_at"];res["stale"]=True
             except (ValueError,TypeError,KeyError):pass
         channels[ch]=res
-        print("Agent Reach",ch,res["status"],len(res["items"]),flush=True)
+        recent_count=0
+        for item in res["items"]:
+            try:
+                if timedelta(0)<=at-date(item["published_at"])<=timedelta(hours=72):recent_count+=1
+            except (ValueError,TypeError,KeyError):pass
+        res["recent_count"]=recent_count
+        print("Agent Reach",ch,res["status"],len(res["items"]),"recent_72h",recent_count,flush=True)
     return {"schema_version":1,"observed_at":iso(at),"channels":channels,"note":"Reddit 공개 검색 표본. 게시 시각·인기 지표 미제공 시 미확인 표시."}
 def save(result,out=OUT):
     out.parent.mkdir(parents=True,exist_ok=True);tmp=out.with_suffix(".tmp");tmp.write_text(json.dumps(result,ensure_ascii=False,separators=(",",":")),encoding="utf-8");tmp.replace(out)
@@ -125,5 +151,7 @@ def main():
                     old.pop("common_topics",None);save(old);return
             except (ValueError,TypeError):pass
         save({"schema_version":1,"observed_at":None,"channels":{},"note":"Agent Reach 수집 결과 없음 또는 만료"});return
-    save(gather(old,now(),installed="--install-failed" not in sys.argv))
+    at=now()
+    installed="--install-failed" not in sys.argv
+    save(gather(old,at,installed=installed,seeds=trend_seeds(at) if installed else ()))
 if __name__=="__main__":main()
