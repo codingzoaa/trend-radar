@@ -87,8 +87,6 @@ jobs:
           YOUTUBE_DERIVED_APPROVED: ${{ vars.YOUTUBE_DERIVED_APPROVED }}
           REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
           REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
-          X_BEARER_TOKEN: ${{ secrets.X_BEARER_TOKEN }}
-          ENABLE_X_API: ${{ vars.ENABLE_X_API }}
           FULL_SEARCH: ${{ inputs.full_search && '1' || '0' }}
         run: python radar_v2.py
       - name: Restore last public Reach report
