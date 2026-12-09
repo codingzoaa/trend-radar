@@ -1,7 +1,8 @@
 import unittest
+import os
 from datetime import datetime,timezone,timedelta
 from unittest.mock import patch
-from radar_v2 import growth, snapshot, topic_days, video, short_recent, run, REGIONS
+from radar_v2 import growth, snapshot, topic_days, video, short_recent, run, REGIONS, reddit, reddit_ready
 NOW=datetime(2026,12,8,15,0,tzinfo=timezone.utc)
 ID="abcdefghijk"
 def sample():
@@ -12,6 +13,22 @@ def fetch(resource,p):
     if resource=="videos": return {"items":[sample()]}
     raise AssertionError(resource)
 class TestV2(unittest.TestCase):
+    @patch.dict(os.environ,{},clear=True)
+    @patch("radar_v2.read_json")
+    def test_reddit_requires_approval(self,read):
+        self.assertEqual(reddit()["status"],"공식 API 승인 확인 필요")
+        read.assert_not_called()
+    @patch.dict(os.environ,{"REDDIT_API_APPROVED":"1","REDDIT_CLIENT_ID":"test-id","REDDIT_CLIENT_SECRET":"test-secret","REDDIT_USERNAME":"test-user"},clear=True)
+    @patch("radar_v2.read_json")
+    def test_reddit_oauth_hot(self,read):
+        read.side_effect=[{"access_token":"test-token"},{"data":{"children":[{"data":{"title":"Example","permalink":"/r/popular/comments/abc/test/","score":123,"num_comments":8,"subreddit":"popular","created_utc":NOW.timestamp()}},{"data":{"title":"Deleted","permalink":"/r/popular/comments/def/test/","selftext":"[deleted]"}}]}}]
+        r=reddit()
+        self.assertEqual(r["status"],"ok")
+        self.assertEqual(len(r["items"]),1)
+        self.assertEqual(r["items"][0]["score"],123)
+        self.assertEqual(r["items"][0]["published_at"],NOW.isoformat())
+        self.assertIn("by /u/test-user",read.call_args_list[0].args[1]["User-Agent"])
+        self.assertEqual(read.call_args_list[1].args[1]["Authorization"],"Bearer test-token")
     def test_parse(self):
         x=video(sample())
         self.assertEqual(x["views"],200000)
