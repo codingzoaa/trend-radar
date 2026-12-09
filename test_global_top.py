@@ -12,14 +12,25 @@ class Top20Tests(unittest.TestCase):
         r=make_top(sample(),social(),NOW)
         self.assertEqual(r["items"][0]["sources"],["Google Trends","Reddit"])
         self.assertEqual(r["items"][0]["kind"],"복수 플랫폼 언급")
-        self.assertEqual(r["sources"]["X"]["eligible"],0)
+        self.assertNotIn("X",r["sources"])
         self.assertEqual(r["items"][1]["sources"],["YouTube"])
     def test_old_and_unknown_dates(self):
         s=social();s["channels"]["reddit"]["items"][0]["published_at"]=""
-        self.assertEqual(make_top(sample(),s,NOW)["sources"]["Reddit"]["eligible"],0)
+        r=make_top(sample(),s,NOW)
+        self.assertEqual(r["sources"]["Reddit"]["eligible"],1)
+        self.assertTrue(any("게시 시각 미확인" in g["kind"] for g in r["items"]))
         s=social();s["channels"]["reddit"]["data_at"]=(NOW-timedelta(hours=25)).isoformat()
         self.assertEqual(make_top(sample(),s,NOW)["sources"]["Reddit"]["eligible"],0)
         self.assertEqual(make_top(sample(),{},NOW+timedelta(hours=4))["items"],[])
+    def test_reddit_reservation(self):
+        v=sample()
+        v["trends"]["US"]["items"]=[{"title":"topic "+str(i),"url":"https://trends.google.com/trending?geo=US","published":AT} for i in range(25)]
+        s=social();s["channels"]["reddit"]["items"][0]["published_at"]=""
+        r=make_top(v,s,NOW)
+        self.assertEqual(len(r["items"]),20)
+        self.assertTrue(any("Reddit" in g["sources"] for g in r["items"]))
+        s["channels"]["reddit"]["items"][0]["published_at"]="2020-01-01"
+        self.assertEqual(make_top(v,s,NOW)["sources"]["Reddit"]["eligible"],0)
     def test_cap_and_dedupe(self):
         v=sample();v["trends"]["US"]["items"]=[{"title":"topic "+str(i),"url":"https://trends.google.com/trending?geo=US","published":AT} for i in range(25)]
         r=make_top(v,{},NOW)
