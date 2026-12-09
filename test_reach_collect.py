@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime,timezone,timedelta
-from reach_collect import gather,normalize,clean_url,run_cli
+from reach_collect import gather,normalize,clean_url,run_cli,plan
 NOW=datetime(2026,12,9,tzinfo=timezone.utc)
 class TestReach(unittest.TestCase):
     def test_public_fields(self):
@@ -24,6 +24,12 @@ class TestReach(unittest.TestCase):
         calls.clear()
         gather(result,NOW+timedelta(hours=1),call=fake)
         self.assertEqual(calls,[])
+    def test_current_search_hints(self):
+        args,_=plan(NOW,["Example trend"])["reddit"]
+        self.assertIn("2026-12-06",args[2])
+        self.assertIn("2026-12-09",args[2])
+        self.assertIn("Example trend",args[2])
+        self.assertIn("public-web",args)
     def test_scope(self):
         calls=[]
         def fake(args,ch):
