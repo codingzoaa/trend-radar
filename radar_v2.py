@@ -103,25 +103,10 @@ def reddit():
     for child in data.get("data",{}).get("children",[]):
         d=child.get("data",{}); path=d.get("permalink","")
         if not path.startswith("/r/") or d.get("over_18"): continue
-        rows.append({"title":d.get("title",""),"url":"https://www.reddit.com"+path,"score":d.get("score"),"comments":d.get("num_comments"),"community":d.get("subreddit")})
+        created=d.get("created_utc")
+        published=stamp(datetime.fromtimestamp(created,timezone.utc)) if isinstance(created,(int,float)) else None
+        rows.append({"title":d.get("title",""),"url":"https://www.reddit.com"+path,"score":d.get("score"),"comments":d.get("num_comments"),"community":d.get("subreddit"),"published_at":published})
     return {"status":"ok","items":rows}
-
-def xposts(terms):
-    if os.environ.get("ENABLE_X_API")!="1": return {"status":"비용 보호: 비활성화 (명시적 활성화 필요)","items":[]}
-    token=os.environ.get("X_BEARER_TOKEN","")
-    if not token: return {"status":"인증 필요","items":[]}
-    if not terms: return {"status":"검색어 없음","items":[]}
-    q=re.sub(r'[^A-Za-z0-9\s\-]',' ',terms[0]["title"]).strip()[:80]
-    if not q: return {"status":"영문 검색어 없음","items":[]}
-    url="https://api.x.com/2/tweets/search/recent?"+urllib.parse.urlencode({"query":'"'+q+'" lang:en -is:retweet',"max_results":10,"tweet.fields":"public_metrics,created_at"})
-    data=read_json(url,{"Authorization":"Bearer "+token})
-    rows=[]
-    for d in data.get("data",[]):
-        vid=d.get("id","")
-        if re.fullmatch(r"\d+",vid):
-            s=d.get("public_metrics",{});rows.append({"title":"X 게시글 · "+q,"url":"https://x.com/i/web/status/"+vid,"likes":s.get("like_count"),"reposts":s.get("retweet_count"),"comments":s.get("reply_count")})
-    rows.sort(key=lambda d:d.get("likes") or 0,reverse=True)
-    return {"status":"검색 표본: "+q,"items":rows}
 
 def optional(fn):
     try: return fn()
@@ -237,17 +222,14 @@ def run(fetch,prev,now,full=False,approved=False):
             x["growth"]=growth(old,v,now,x["views"])
             x["breakout"]=bool(sub is not None and 0<sub<=50000 and x["views"] is not None and x["views"]>=100000 and x["views_per_subscriber"]>=5)
     feeds={r:optional(lambda r=r:{"status":"ok","items":trends(r)}) for r in REGIONS}
-    if full_success:
-        external={"reddit":optional(reddit),"x":optional(lambda:xposts(feeds["US"]["items"]))}
-        for value in external.values(): value["observed_at"]=stamp(now)
+    enabled=bool(os.environ.get("REDDIT_CLIENT_ID") and os.environ.get("REDDIT_CLIENT_SECRET"))
+    old_external=prev.get("external",{}).get("reddit",{})
+    if enabled and (full or not old_external.get("observed_at") or now-dt(old_external["observed_at"])>=timedelta(hours=12)):
+        res=optional(reddit);res["observed_at"]=stamp(now);external={"reddit":res}
+    elif enabled:
+        external={"reddit":old_external}
     else:
-        external={}
-        for key,enabled in (("reddit",bool(os.environ.get("REDDIT_CLIENT_ID") and os.environ.get("REDDIT_CLIENT_SECRET"))),("x",os.environ.get("ENABLE_X_API")=="1" and bool(os.environ.get("X_BEARER_TOKEN")))):
-            old_external=prev.get("external",{}).get(key,{})
-            if enabled and old_external.get("observed_at") and now-dt(old_external["observed_at"])<timedelta(hours=24):
-                external[key]=old_external
-            else:
-                external[key]={"status":"정규 검색 대기" if enabled else ("인증 필요" if key=="reddit" else "비용 보호: 비활성화 또는 인증 필요"),"items":[]}
+        external={"reddit":{"status":"공개 검색 사용 (공식 API 미설정)","items":[]}}
     hist=topic_days(prev.get("trend_calendar",{}),now,feeds)
     return {"schema_version":2,"complete":True,"observed_at":stamp(now),"fixed_at":fixed_at,"topics":topics,"note":"검색 표본이며 시청자 국적·전체 시장·정확한 Shorts 여부는 알 수 없습니다.","derived_enabled":approved,"country_charts":country,"discovery":discover,"videos":pool,"view_history":snapshot(old,pool,now),"trends":feeds,"external":external,"trend_calendar":hist,"search_usage":{"day":day,"calls":used},"full_search":full_success,"search_status":search_status,"discovery_sources":sources}
 
