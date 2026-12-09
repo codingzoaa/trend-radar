@@ -7,7 +7,7 @@ from urllib.parse import urlsplit,parse_qs
 ROOT=Path(__file__).resolve().parent
 REGIONS=("US","KR","JP","GB")
 NAMES={"US":"미국","KR":"한국","JP":"일본","GB":"영국"}
-SOURCES=("Google Trends","YouTube","Reddit","X")
+SOURCES=("Google Trends","YouTube","Reddit")
 STOP=set("the and for with from this that have has was were are you your they their them about what when where which who how why can could would should will just more most very some into over under after before today yesterday week weeks day days new news viral trending popular reddit twitter posts post story stories video videos people internet interesting surprising facts here says said like latest discussion online world official music trailer watch full".split())
 def parse(v):
     if not v:return None
@@ -32,7 +32,7 @@ def same(a,b):
 def link(source,url):
     try:
         p=urlsplit(url);host=p.hostname or ""
-        allowed={"Google Trends":("trends.google.com",),"YouTube":("youtube.com","youtu.be"),"Reddit":("reddit.com","redd.it"),"X":("x.com","twitter.com")}
+        allowed={"Google Trends":("trends.google.com",),"YouTube":("youtube.com","youtu.be"),"Reddit":("reddit.com","redd.it")}
         return bool(p.scheme=="https" and not p.username and not p.password and any(host==h or host.endswith("."+h) for h in allowed[source]))
     except (ValueError,TypeError):return False
 def entry(source,title,url,observed,published=None,region=None,metric=None,kind=None,rank=None):
@@ -86,13 +86,33 @@ def collect_candidates(v2,reach,now):
                 if not recent(x.get("published_at"),now,72):continue
                 metric="조회수 "+format(x["views"],",") if type(x.get("views")) is int else None
                 buckets["YouTube"].append(entry("YouTube",x.get("title"),x.get("url"),at,x.get("published_at"),NAMES[r],metric,"최근 영상 검색 후보"))
-    for source,key in (("Reddit","reddit"),("X","twitter")):
-        c=reach.get("channels",{}).get(key,{})
-        status[source]={"state":c.get("status","미수집"),"observed_at":c.get("data_at"),"attempted_at":c.get("attempted_at")}
-        if c.get("status")!="ok" or c.get("stale") or not recent(c.get("data_at"),now,24):continue
-        for x in c.get("items",[]):
+    # Authorized official hot list, when configured; otherwise fresh public search.
+    official=v2.get("external",{}).get("reddit",{})
+    c=reach.get("channels",{}).get("reddit",{})
+    status["Reddit"]={"state":c.get("status","미수집"),"observed_at":c.get("data_at"),"attempted_at":c.get("attempted_at")}
+    if official.get("status")=="ok" and recent(official.get("observed_at"),now,24):
+        status["Reddit"]={"state":"ok","observed_at":official["observed_at"],"mode":"공식 인기 목록"}
+        for x in official.get("items",[]):
             if not recent(x.get("published_at"),now,72):continue
-            buckets[source].append(entry(source,x.get("title"),x.get("url"),c.get("data_at"),x.get("published_at"),None,metrics(x),"공개 검색 후보"))
+            m=metrics({"metrics":{"score":x.get("score"),"comments":x.get("comments")}})
+            buckets["Reddit"].append(entry("Reddit",x.get("title"),x.get("url"),official["observed_at"],x.get("published_at"),None,m,"Reddit 인기 목록"))
+    elif c.get("status")=="ok" and not c.get("stale") and recent(c.get("data_at"),now,24):
+        status["Reddit"]["mode"]="공개 검색"
+        dated=[];undated=[]
+        for x in c.get("items",[]):
+            published=x.get("published_at")
+            if recent(published,now,72):
+                dated.append(entry("Reddit",x.get("title"),x.get("url"),c.get("data_at"),published,None,metrics(x),"공개 검색 후보"))
+            elif not parse(published):
+                # Date-only strings may be older than the exact 72h window.
+                # Never include a known old date, and label uncertain dates.
+                try:
+                    day=datetime.fromisoformat(published).date()
+                    if not (now.date()-timedelta(days=3)<=day<=now.date()):continue
+                except (ValueError,TypeError,AttributeError):
+                    if published and re.search(r"\b\d{4}\b",str(published)):continue
+                undated.append(entry("Reddit",x.get("title"),x.get("url"),c.get("data_at"),published or None,None,metrics(x),"검색 후보 · 게시 시각 미확인"))
+        buckets["Reddit"].extend(dated+undated)
     status["Google Trends"]={"state":"ok" if fresh and any(v.get("status")=="ok" for v in v2.get("trends",{}).values()) else "최신 피드 없음","observed_at":at if fresh else None}
     status["YouTube"]={"state":"ok" if fresh and any(c.get("status")=="ok" for group in v2.get("country_charts",{}).values() for c in group) else "최신 차트 없음","observed_at":at if fresh else None}
     for k in SOURCES:
@@ -115,20 +135,31 @@ def make_top(v2,reach,now):
                 g["evidence"].append(e)
     for g in groups:
         g["sources"]=list(dict.fromkeys(e["source"] for e in g["evidence"]))
-        g["kind"]="복수 플랫폼 언급" if len(g["sources"])>1 else ("인기 차트 / 급상승 검색" if any(e["kind"]=="급상승 검색어" or e["kind"].startswith("인기 차트") for e in g["evidence"]) else "검색 후보")
+        g["kind"]="복수 플랫폼 언급" if len(g["sources"])>1 else ("인기 차트 / 급상승 검색" if any(e["kind"]=="급상승 검색어" or e["kind"].startswith("인기 차트") or e["kind"]=="Reddit 인기 목록" for e in g["evidence"]) else "검색 후보")
+        if any("게시 시각 미확인" in e["kind"] for e in g["evidence"]):
+            g["kind"]="검색 후보 · 게시 시각 미확인"
         first=[next(e for e in g["evidence"] if e["source"]==source) for source in g["sources"]]
         g["evidence"]=(first+[e for e in g["evidence"] if e not in first])[:8]
-    # Cross-source matches first; stable source-balanced order for the remainder.
-    ordered=sorted(groups,key=lambda g:len(g["sources"])>1,reverse=True)
-    # Prioritize chart/trends and cross-source mentions over unverified social search.
-    verified=[g for g in ordered if g["kind"]!="검색 후보"]
-    candidates=[g for g in ordered if g["kind"]=="검색 후보"]
-    # Reserve up to four discovery slots for recent public searches, clearly labeled.
-    reserve=min(4,len(candidates))
-    picked=verified[:20-reserve]+candidates[:reserve]
-    if len(picked)<20:picked+=verified[20-reserve:20-reserve+(20-len(picked))]
-    if len(picked)<20:picked+=candidates[reserve:reserve+(20-len(picked))]
-    return {"schema_version":1,"observed_at":now.isoformat(),"sources":status,"items":picked[:20],"method":"복수 플랫폼에서 유사한 제목이 확인된 후보 우선, 이후 출처별 원본 제공 순서를 교차 배치. 검색 후보 최대 4개 우선 배치. 전체 플랫폼 인기도 순위나 조회수 합산 점수가 아닙니다. 검색 후보는 최근 72시간 게시 시각이 확인된 자료만 포함."}
+    # Prefer dated cross-source matches, then reserve up to four Reddit-only
+    # discovery slots (including explicitly uncertain dates); no invented metrics.
+    ordered=sorted(groups,key=lambda g:g["kind"]=="복수 플랫폼 언급",reverse=True)
+    reddit=[g for g in ordered if "Reddit" in g["sources"]]
+    verified=[g for g in ordered if not g["kind"].startswith("검색 후보")]
+    candidates=[g for g in ordered if g["kind"].startswith("검색 후보")]
+    reserved=reddit[:4]
+    picked=verified[:20]
+    for g in reserved:
+        if g in picked:continue
+        if len(picked)>=20:
+            i=next((i for i in range(len(picked)-1,-1,-1) if picked[i] not in reserved and picked[i]["kind"]!="복수 플랫폼 언급"),None)
+            if i is None:continue
+            picked.pop(i)
+        picked.append(g)
+    for g in verified+candidates:
+        if len(picked)>=20:break
+        if g not in picked:picked.append(g)
+    picked.sort(key=lambda g:g["kind"]=="복수 플랫폼 언급",reverse=True)
+    return {"schema_version":1,"observed_at":now.isoformat(),"sources":status,"items":picked[:20],"method":"YouTube·Google Trends·Reddit 종합 추천. 복수 플랫폼 언급 우선, 출처별 순서를 교차 배치하고 Reddit 소재 최대 4개 우선 확보. 게시 시각 미확인 검색 후보는 별도 표기하며 최신·인기 확정이 아닙니다. 전체 인터넷 인기 순위가 아닙니다."}
 def main():
     def read(name):
         try:return json.loads((ROOT/"site/data"/name).read_text(encoding="utf-8"))
