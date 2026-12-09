@@ -33,11 +33,11 @@ class TestV2(unittest.TestCase):
     @patch("radar_v2.fixed",return_value=[])
     @patch("radar_v2.trends",return_value=[])
     @patch("radar_v2.reddit",return_value={"status":"disabled","items":[]})
-    @patch("radar_v2.xposts",return_value={"status":"disabled","items":[]})
     def test_raw_and_approved(self,*mocks):
         r=run(fetch,{},NOW,True,False)
         self.assertEqual(r["search_usage"]["calls"],4)
         self.assertEqual(r["topics"],[])
+        self.assertNotIn("x",r["external"])
         self.assertEqual(r["videos"][ID]["subscribers"],10000)
         self.assertNotIn("views_per_subscriber",r["videos"][ID])
         self.assertEqual(set(r["discovery"]),set(REGIONS))
