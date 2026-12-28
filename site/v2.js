@@ -4,7 +4,7 @@ const $=id=>document.getElementById(id);
 const el=(tag,text,cls)=>{let n=document.createElement(tag);if(text!=null)n.textContent=String(text);if(cls)n.className=cls;return n};
 const fmt=n=>typeof n==='number'&&Number.isFinite(n)?n.toLocaleString('ko-KR'):'—';
 const names={US:'미국',KR:'한국',JP:'일본',GB:'영국'};
-let report=null,region='US',tab='top20',date='',selected='';
+let report=null,region='KR',tab='top20',date='',selected='';
 function safeLink(url,label){
   try{const u=new URL(url);if(u.protocol==='https:'&&['www.youtube.com','trends.google.com','www.reddit.com','x.com'].includes(u.hostname)){let a=el('a',label);a.href=u.href;a.target='_blank';a.rel='noopener noreferrer';return a}}catch{}
   return el('span',label);

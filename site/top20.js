@@ -31,5 +31,5 @@ rows.forEach((g,i)=>{
  wrap.append(d);row.append(wrap);root.append(row)
 })
 }
-fetch('./data/top20.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(d=>{const t=Date.parse(d.observed_at);if(d.schema_version!==1||!Number.isFinite(t)||Date.now()-t>3*3600000){note.textContent='최신 종합 자료 없음 · 수집 결과 만료';return}render(d)}).catch(()=>{note.textContent='종합 TOP20 최초 수집 결과 대기 중'});
+fetch('./data/top20.json',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json()}).then(d=>{const t=Date.parse(d.observed_at);if(d.schema_version!==1||!Number.isFinite(t)){note.textContent='최신 종합 자료 없음 · 수집 결과 만료';return}render(d);if(Date.now()-t>10800000)note.textContent='갱신 지연 · 마지막 기록 · '+note.textContent}).catch(()=>{note.textContent='종합 TOP20 최초 수집 결과 대기 중'});
 })();

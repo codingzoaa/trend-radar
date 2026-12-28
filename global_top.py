@@ -161,9 +161,11 @@ def make_top(v2,reach,now):
     picked.sort(key=lambda g:g["kind"]=="복수 플랫폼 언급",reverse=True)
     return {"schema_version":1,"observed_at":now.isoformat(),"sources":status,"items":picked[:20],"method":"YouTube·Google Trends·Reddit 종합 추천. 복수 플랫폼 언급 우선, 출처별 순서를 교차 배치하고 Reddit 소재 최대 4개 우선 확보. 게시 시각 미확인 검색 후보는 별도 표기하며 최신·인기 확정이 아닙니다. 전체 인터넷 인기 순위가 아닙니다."}
 def main():
+    import korea
     def read(name):
         try:return json.loads((ROOT/"site/data"/name).read_text(encoding="utf-8"))
         except (OSError,ValueError):return {}
+    korea.build(read("latest.json"))
     data=make_top(read("latest.json"),read("reach.json"),datetime.now(timezone.utc))
     out=ROOT/"site/data/top20.json";out.write_text(json.dumps(data,ensure_ascii=False,separators=(",",":")),encoding="utf-8")
     print("Global TOP20",len(data["items"]),"eligible", {k:v["eligible"] for k,v in data["sources"].items()})
